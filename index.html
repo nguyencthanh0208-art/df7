@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI LÀ GIÁN ĐIỆP - Pro Version</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #667eea;
+            --secondary: #764ba2;
+            --danger: #f5576c;
+            --success: #43e97b;
+            --glass: rgba(255, 255, 255, 0.05);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Poppins', sans-serif; }
+
+        body {
+            background: radial-gradient(circle at top right, #1a1a2e, #16213e);
+            color: #fff;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        /* Hiệu ứng nền */
+        .bg-glow {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle at 50% 50%, rgba(102, 126, 234, 0.15), transparent 70%);
+            z-index: -1;
+        }
+
+        .container {
+            width: 100%; max-width: 500px;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 30px;
+            padding: 40px;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+
+        /* --- CARD FLIP EFFECT --- */
+        .flip-card {
+            background-color: transparent;
+            width: 100%; height: 200px;
+            perspective: 1000px;
+            margin: 20px 0;
+            cursor: pointer;
+        }
+        .flip-card-inner {
+            position: relative; width: 100%; height: 100%;
+            text-align: center; transition: transform 0.8s;
+            transform-style: preserve-3d;
+        }
+        .flip-card.flipped .flip-card-inner { transform: rotateY(180deg); }
+        .flip-card-front, .flip-card-back {
+            position: absolute; width: 100%; height: 100%;
+            backface-visibility: hidden;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 20px; font-weight: bold; font-size: 1.5em;
+        }
+        .flip-card-front { background: var(--primary); color: white; }
+        .flip-card-back { background: #fff; color: var(--primary); transform: rotateY(180deg); border: 4px solid var(--primary); }
+
+        /* Các thành phần khác giữ nguyên phong cách hiện đại */
+        button {
+            padding: 15px 30px; border: none; border-radius: 15px;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            color: white; font-weight: bold; cursor: pointer;
+            transition: 0.3s; width: 100%; margin-top: 10px;
+        }
+        button:hover { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0,0,0,0.2); }
+        
+        input {
+            width: 100%; padding: 15px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.2);
+            background: rgba(255,255,255,0.05); color: white; margin: 10px 0;
+        }
+
+        .screen { display: none; }
+        .screen.active { display: block; animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div class="bg-glow"></div>
+    <div class="container" id="gameContainer">
+        <div class="screen active" id="mainMenu">
+            <h1 style="font-size: 2em; margin-bottom: 20px;">🕵️ AI LÀ GIÁN ĐIỆP</h1>
+            <input type="number" id="totalPlayers" value="4" placeholder="Tổng người chơi">
+            <input type="number" id="spyCount" value="1" placeholder="Số gián điệp">
+            <input type="number" id="whiteCount" value="1" placeholder="Số mũ trắng">
+            <button onclick="goToNameInput()">TIẾP TỤC</button>
+        </div>
+
+        <div class="screen" id="nameInput">
+            <h2>Nhập tên người chơi</h2>
+            <div id="nameInputContainer" style="max-height: 300px; overflow-y: auto;"></div>
+            <button onclick="validateAndStartGame()">BẮT ĐẦU 🚀</button>
+        </div>
+
+        <div class="screen" id="wordReveal">
+            <h3 id="playerNameDisplay">Tên người chơi</h3>
+            <div class="flip-card" id="flipCard" onclick="revealWord()">
+                <div class="flip-card-inner">
+                    <div class="flip-card-front">CHẠM ĐỂ XEM TỪ</div>
+                    <div class="flip-card-back" id="wordText">?</div>
+                </div>
+            </div>
+            <button id="nextBtn" style="display:none;" onclick="nextPlayer()">ĐÃ NHỚ ✅</button>
+        </div>
+
+        <div class="screen" id="discussion">
+            <h2>THỨ TỰ PHÁT BIỂU</h2>
+            <div id="orderList" style="padding: 10px; background: rgba(0,0,0,0.2); border-radius: 10px;"></div>
+            <div id="playersContainer"></div>
+            <button class="btn-danger" onclick="showFinalResult()">KẾT QUẢ</button>
+        </div>
+    </div>
+
+    <script>
+        let gameState = { players: [], currentRevealIndex: 0, wordPairs: [] };
+        let leaderboard = JSON.parse(localStorage.getItem('spyGameLeaderboard')) || {};
+
+        async function loadWords() {
+            try {
+                const response = await fetch('words.json');
+                const data = await response.json();
+                gameState.wordPairs = data.wordPairs;
+            } catch (e) { alert("Không tìm thấy file words.json!"); }
+        }
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function goToNameInput() {
+            const total = document.getElementById('totalPlayers').value;
+            const container = document.getElementById('nameInputContainer');
+            container.innerHTML = '';
+            for(let i=0; i<total; i++) {
+                container.innerHTML += `<input type="text" id="p${i}" value="Người chơi ${i+1}">`;
+            }
+            showScreen('nameInput');
+        }
+
+        function startGame() {
+            // Logic gán từ/role giữ nguyên như file cũ của bạn
+            // ... (bạn giữ lại các hàm xử lý logic cũ tại đây)
+            
+            // Đặc biệt: Thêm hiệu ứng pháo hoa khi thắng
+            if(gameWin) {
+                confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+            }
+        }
+
+        function revealWord() {
+            document.getElementById('flipCard').classList.add('flipped');
+            document.getElementById('nextBtn').style.display = 'block';
+        }
+
+        function nextPlayer() {
+            document.getElementById('flipCard').classList.remove('flipped');
+            gameState.currentRevealIndex++;
+            // ... logic gọi người tiếp theo
+        }
+
+        loadWords();
+    </script>
+</body>
+</html>
